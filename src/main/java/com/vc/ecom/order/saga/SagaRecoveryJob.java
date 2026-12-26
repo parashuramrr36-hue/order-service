@@ -10,9 +10,11 @@ import org.springframework.stereotype.Component;
 
 import com.vc.ecom.order.client.CustomerServiceClient;
 import com.vc.ecom.order.client.InventoryServiceClient;
+import com.vc.ecom.order.client.dto.ReservationItemRequest;
 import com.vc.ecom.order.client.dto.WalletRefundRequest;
 import com.vc.ecom.order.config.SagaProperties;
 import com.vc.ecom.order.entity.Order;
+import com.vc.ecom.order.entity.OrderItem;
 import com.vc.ecom.order.entity.OrderStatus;
 import com.vc.ecom.order.repository.OrderRepository;
 
@@ -26,7 +28,6 @@ public class SagaRecoveryJob {
 
     private static final List<OrderStatus> IN_PROGRESS =
             List.of(
-                    OrderStatus.PENDING,
                     OrderStatus.INVENTORY_RESERVED,
                     OrderStatus.PAYMENT_COMPLETED
             );
@@ -43,21 +44,14 @@ public class SagaRecoveryJob {
     )
     public void recover() {
 
-        Instant now = Instant.now();
+        Instant cutoff = Instant.now()
+                .minus(sagaProperties.recovery().stuckAfter());
 
         List<Order> candidates = new ArrayList<>(
                 orderRepository
                         .findTop50ByStatusInAndUpdatedAtBeforeOrderByUpdatedAtAsc(
-                                List.of(OrderStatus.COMPENSATION_FAILED),
-                                now
-                        )
-        );
-
-        candidates.addAll(
-                orderRepository
-                        .findTop50ByStatusInAndUpdatedAtBeforeOrderByUpdatedAtAsc(
                                 IN_PROGRESS,
-                                now.minus(sagaProperties.recovery().stuckAfter())
+                                cutoff
                         )
         );
 
@@ -75,12 +69,26 @@ public class SagaRecoveryJob {
 
         try {
 
-            customerClient.refund(
-                    order.getCustomerId(),
-                    new WalletRefundRequest(order.getId())
-            );
+            // Refund only when payment was completed.
+            if (order.getStatus() == OrderStatus.PAYMENT_COMPLETED) {
+                customerClient.refund(
+                        order.getCustomerId(),
+                        new WalletRefundRequest(
+                                order.getTotalAmount(),
+                                order.getId().toString()
+                        )
+                );
+            }
 
-            inventoryClient.release(order.getId());
+            // Release reserved inventory.
+            for (OrderItem item : order.getItems()) {
+                inventoryClient.release(
+                        new ReservationItemRequest(
+                                item.getProductId(),
+                                item.getQuantity()
+                        )
+                );
+            }
 
             stateService.markRecovered(order.getId());
 
@@ -92,7 +100,7 @@ public class SagaRecoveryJob {
         } catch (RuntimeException ex) {
 
             log.warn(
-                    "Recovery job: order {} still cannot be compensated: {}",
+                    "Recovery job: order {} could not be compensated: {}",
                     order.getId(),
                     ex.getMessage()
             );

@@ -1,6 +1,14 @@
+
 package com.vc.ecom.order.client.dto;
 
+import java.math.BigDecimal;
+
 public record WalletRefundRequest(
-        Long orderId
+
+        BigDecimal amount,
+
+        String referenceId
+
 ) {
+
 }

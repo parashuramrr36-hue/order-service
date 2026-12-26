@@ -1,3 +1,4 @@
+
 package com.vc.ecom.order.controller;
 
 import java.net.URI;
@@ -20,14 +21,17 @@ import com.vc.ecom.order.service.OrderService;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
-import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequestMapping("/api/orders")
-@RequiredArgsConstructor
 public class OrderController {
 
     private final OrderService orderService;
+
+    // Constructor
+    public OrderController(OrderService orderService) {
+        this.orderService = orderService;
+    }
 
     @PostMapping
     public ResponseEntity<OrderResponse> placeOrder(
@@ -54,7 +58,6 @@ public class OrderController {
 
         return orderService.getOrders(customerId, status);
     }
-    
 
     @GetMapping("/{orderId}/saga-logs")
     public List<SagaStepLogResponse> sagaLog(

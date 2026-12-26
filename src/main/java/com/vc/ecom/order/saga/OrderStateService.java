@@ -1,6 +1,6 @@
 
 package com.vc.ecom.order.saga;
-
+import java.util.UUID;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.function.Function;
@@ -42,7 +42,7 @@ public class OrderStateService {
 
         Order order = load(orderId);
 
-        Map<Long, ReservationItemDto> reserved =
+        Map<UUID, ReservationItemDto> reserved =
                 reservation.items().stream()
                         .collect(Collectors.toMap(
                                 ReservationItemDto::productId,

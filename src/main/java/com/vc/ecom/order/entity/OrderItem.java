@@ -1,7 +1,7 @@
-
 package com.vc.ecom.order.entity;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -33,7 +33,8 @@ public class OrderItem {
     private Order order;
 
     @Column(name = "product_id", nullable = false)
-    private Long productId;
+    private UUID productId;
+
     @Column(nullable = false)
     private Integer quantity;
 

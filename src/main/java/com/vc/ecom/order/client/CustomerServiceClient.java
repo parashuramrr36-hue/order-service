@@ -1,21 +1,28 @@
+
 package com.vc.ecom.order.client;
 
 import org.springframework.web.client.RestClient;
 
-import com.vc.ecom.order.client.dto.*;
+import com.vc.ecom.order.client.dto.CustomerDto;
+import com.vc.ecom.order.client.dto.WalletDebitRequest;
+import com.vc.ecom.order.client.dto.WalletRefundRequest;
+import com.vc.ecom.order.client.dto.WalletTransactionDto;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
-@RequiredArgsConstructor
 public class CustomerServiceClient {
 
     private static final String SERVICE = "customer-service";
 
     private final RestClient restClient;
 
+    public CustomerServiceClient(RestClient restClient) {
+        this.restClient = restClient;
+    }
+
     public CustomerDto getCustomer(Long customerId) {
+
         return RemoteCalls.execute(SERVICE, "getCustomer", () ->
                 restClient.get()
                         .uri("/api/customers/{id}", customerId)
@@ -40,6 +47,7 @@ public class CustomerServiceClient {
             WalletRefundRequest request) {
 
         try {
+
             RemoteCalls.execute(SERVICE, "refund", () ->
                     restClient.post()
                             .uri("/api/customers/{id}/wallet/refund", customerId)
@@ -50,10 +58,12 @@ public class CustomerServiceClient {
         } catch (RemoteServiceException ex) {
 
             if (ex.getHttpStatus() == 404) {
+
                 log.info(
                         "Customer {} not found, nothing to refund for order {}",
                         customerId,
-                        request.orderId());
+                        request.referenceId());
+
                 return;
             }
 
@@ -61,3 +71,4 @@ public class CustomerServiceClient {
         }
     }
 }
+	

@@ -1,40 +1,60 @@
+
 package com.vc.ecom.order.client;
+
+import java.util.UUID;
 
 import org.springframework.web.client.RestClient;
 
-import com.vc.ecom.order.client.dto.*;
+import com.vc.ecom.order.client.dto.InventoryProductDto;
+import com.vc.ecom.order.client.dto.ReservationItemRequest;
+import com.vc.ecom.order.client.dto.StockReservationResponse;
 
-import lombok.RequiredArgsConstructor;
-
-@RequiredArgsConstructor
 public class InventoryServiceClient {
 
     private static final String SERVICE = "inventory-service";
 
     private final RestClient restClient;
 
-    public ReservationDto reserve(ReserveStockRequest request) {
+    public InventoryServiceClient(RestClient restClient) {
+        this.restClient = restClient;
+    }
+
+    public InventoryProductDto getProduct(UUID productId) {
+
+        return RemoteCalls.execute(SERVICE, "getProduct", () ->
+                restClient.get()
+                        .uri("/api/inventory/products/{id}", productId)
+                        .retrieve()
+                        .body(InventoryProductDto.class));
+    }
+
+    public StockReservationResponse reserve(ReservationItemRequest request) {
+
         return RemoteCalls.execute(SERVICE, "reserve", () ->
                 restClient.post()
-                        .uri("/api/inventory/reservations")
+                        .uri("/api/inventory/products/reserve")
                         .body(request)
                         .retrieve()
-                        .body(ReservationDto.class));
+                        .body(StockReservationResponse.class));
     }
 
-    public ReservationDto confirm(Long orderId) {
+    public StockReservationResponse confirm(ReservationItemRequest request) {
+
         return RemoteCalls.execute(SERVICE, "confirm", () ->
                 restClient.post()
-                        .uri("/api/inventory/reservations/{orderId}/confirm", orderId)
+                        .uri("/api/inventory/products/confirm")
+                        .body(request)
                         .retrieve()
-                        .body(ReservationDto.class));
+                        .body(StockReservationResponse.class));
     }
 
-    public void release(Long orderId) {
-        RemoteCalls.execute(SERVICE, "release", () ->
+    public StockReservationResponse release(ReservationItemRequest request) {
+
+        return RemoteCalls.execute(SERVICE, "release", () ->
                 restClient.post()
-                        .uri("/api/inventory/reservations/{orderId}/release", orderId)
+                        .uri("/api/inventory/products/release")
+                        .body(request)
                         .retrieve()
-                        .toBodilessEntity());
+                        .body(StockReservationResponse.class));
     }
 }

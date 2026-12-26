@@ -32,4 +32,6 @@ public class RemoteServiceException extends RuntimeException {
     public boolean isUnavailable() {
         return httpStatus == 0;
     }
-}
+    public int getHttpStatus() {
+        return httpStatus;
+    }}

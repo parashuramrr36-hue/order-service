@@ -3,6 +3,7 @@ package com.vc.ecom.order.saga;
 
 import java.math.BigDecimal;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 
@@ -10,8 +11,15 @@ import org.springframework.stereotype.Component;
 
 import com.vc.ecom.order.client.CustomerServiceClient;
 import com.vc.ecom.order.client.InventoryServiceClient;
-import com.vc.ecom.order.client.dto.*;
+import com.vc.ecom.order.client.dto.CustomerDto;
+import com.vc.ecom.order.client.dto.InventoryProductDto;
+import com.vc.ecom.order.client.dto.ReservationDto;
+import com.vc.ecom.order.client.dto.ReservationItemDto;
+import com.vc.ecom.order.client.dto.ReservationItemRequest;
+import com.vc.ecom.order.client.dto.WalletDebitRequest;
+import com.vc.ecom.order.client.dto.WalletRefundRequest;
 import com.vc.ecom.order.dto.CreateOrderRequest;
+import com.vc.ecom.order.dto.OrderItemRequest;
 import com.vc.ecom.order.dto.OrderResponse;
 import com.vc.ecom.order.entity.SagaStep;
 import com.vc.ecom.order.exception.ApiException;
@@ -37,6 +45,8 @@ public class OrderSagaOrchestrator {
 
         Deque<CompensatingAction> compensations = new ArrayDeque<>();
 
+        List<ReservationItemRequest> reservedItems = new ArrayList<>();
+
         SagaStep currentStep = SagaStep.VALIDATE_CUSTOMER;
 
         log.info("Saga started for order {}", orderId);
@@ -57,37 +67,82 @@ public class OrderSagaOrchestrator {
             // Step 2: Reserve inventory
             currentStep = SagaStep.RESERVE_INVENTORY;
 
-            compensations.push(new CompensatingAction(
-                    currentStep,
-                    () -> inventoryClient.release(orderId)));
+            BigDecimal total = BigDecimal.ZERO;
 
-            ReservationDto reservation = inventoryClient.reserve(
-                    new ReserveStockRequest(
+            List<ReservationItemDto> reservationItems = new ArrayList<>();
+
+            for (OrderItemRequest item : request.items()) {
+
+                ReservationItemRequest reservationRequest =
+                        new ReservationItemRequest(
+                                item.productId(),
+                                item.quantity());
+
+                inventoryClient.reserve(reservationRequest);
+
+                reservedItems.add(reservationRequest);
+
+                // Register compensation immediately after successful reservation
+                compensations.push(new CompensatingAction(
+                        SagaStep.RESERVE_INVENTORY,
+                        () -> inventoryClient.release(reservationRequest)));
+
+                InventoryProductDto product =
+                        inventoryClient.getProduct(item.productId());
+
+                BigDecimal lineTotal =
+                        product.price().multiply(
+                                BigDecimal.valueOf(item.quantity()));
+
+                total = total.add(lineTotal);
+
+                reservationItems.add(
+                        new ReservationItemDto(
+                                item.productId(),
+                                product.sku(),
+                                product.name(),
+                                item.quantity(),
+                                product.price(),
+                                lineTotal));
+            }
+
+            stateService.markInventoryReserved(
+                    orderId,
+                    new ReservationDto(
+                            null,
                             orderId,
-                            toReservationItems(request)));
-
-            BigDecimal total =
-                    stateService.markInventoryReserved(orderId, reservation);
+                            "RESERVED",
+                            reservationItems,
+                            total,
+                            null));
 
             // Step 3: Debit wallet
             currentStep = SagaStep.DEBIT_WALLET;
 
-            compensations.push(new CompensatingAction(
-                    currentStep,
-                    () -> customerClient.refund(
-                            customerId,
-                            new WalletRefundRequest(orderId))));
+            String referenceId = orderId.toString();
+
+            // Keep a final copy for the compensation lambda
+            final BigDecimal refundAmount = total;
 
             customerClient.debit(
                     customerId,
-                    new WalletDebitRequest(orderId, total));
+                    new WalletDebitRequest(total, referenceId));
+
+            // Register refund only after successful debit
+            compensations.push(new CompensatingAction(
+                    SagaStep.DEBIT_WALLET,
+                    () -> customerClient.refund(
+                            customerId,
+                            new WalletRefundRequest(refundAmount, referenceId))));
 
             stateService.markPaymentCompleted(orderId);
 
             // Step 4: Confirm inventory
             currentStep = SagaStep.CONFIRM_INVENTORY;
 
-            inventoryClient.confirm(orderId);
+            for (ReservationItemRequest item : reservedItems) {
+                inventoryClient.confirm(item);
+            }
 
             OrderResponse confirmed =
                     stateService.markConfirmed(orderId);
@@ -137,8 +192,7 @@ public class OrderSagaOrchestrator {
 
         while (!compensations.isEmpty()) {
 
-            CompensatingAction compensation =
-                    compensations.pop();
+            CompensatingAction compensation = compensations.pop();
 
             try {
 
@@ -169,15 +223,5 @@ public class OrderSagaOrchestrator {
         }
 
         return allSucceeded;
-    }
-
-    private List<ReservationItemRequest> toReservationItems(
-            CreateOrderRequest request) {
-
-        return request.items().stream()
-                .map(item -> new ReservationItemRequest(
-                        item.productId(),
-                        item.quantity()))
-                .toList();
     }
 }
